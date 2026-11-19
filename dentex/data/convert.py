@@ -9,7 +9,6 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from .. import fdi
 
-logger = logging.getLogger(__name__)
 
 TASKS = ("quadrant", "tooth", "disease")
 
@@ -110,25 +109,6 @@ def load_dentex(
     require_images: bool = True,
     check_images: bool = True,
 ) -> List[dict]:
-    """Load a DENTEX subset as a list of detectron2 dataset dicts.
-
-    Args:
-        annotation_json: path to ``train_*.json`` or ``validation_triple.json``.
-        images_dir: directory holding the ``.png`` x-rays named in the json.
-        task: one of :data:`TASKS`; decides what ``category_id`` means.
-        split: ``"train"``, ``"val"``, or ``None`` to return every image.
-        val_fraction: share of images routed to ``"val"`` by the stable hash split.
-        salt: changes the split; keep it fixed to keep results comparable.
-        require_images: raise if an image named in the json is missing on disk;
-            when ``False``, such images are dropped with a warning instead.
-        check_images: set to ``False`` to skip touching the filesystem entirely
-            and keep every record.  Only useful for offline inspection of the
-            annotations (statistics, class balance) -- the returned
-            ``file_name`` values may not exist.
-
-    Returns:
-        One dict per image, in file-name order.
-    """
     if task not in TASKS:
         raise ValueError(f"task must be one of {TASKS}, got {task!r}")
 
@@ -144,9 +124,6 @@ def load_dentex(
 
     for ann in raw["annotations"]:
         image_id = int(ann["image_id"])
-        if image_id not in by_image:
-            logger.warning("annotation %s points at unknown image %s", ann.get("id"), image_id)
-            continue
 
         polygon = _valid_polygon(ann.get("segmentation"))
         if polygon is None:
@@ -176,14 +153,6 @@ def load_dentex(
                 "iscrowd": int(ann.get("iscrowd", 0)),
             }
         )
-
-    if dropped_no_poly:
-        logger.warning("%s: dropped %d annotation(s) with an unusable polygon",
-                       annotation_json.name, dropped_no_poly)
-    if dropped_no_label:
-        logger.warning("%s: dropped %d annotation(s) with no %s label",
-                       annotation_json.name, dropped_no_label, task)
-
     file_names = sorted(img["file_name"] for img in images.values())
     splits = assign_splits(file_names, val_fraction=val_fraction, salt=salt)
 

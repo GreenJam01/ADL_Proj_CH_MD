@@ -20,9 +20,9 @@ DEFAULT_SALT = "dentex"
 def _metadata_for(task: str) -> dict:
     """Metadata every DENTEX dataset carries, so downstream code can label plots."""
     return {
-        "thing_classes": list(TASK_CLASS_NAMES[task]),
+        "thing_classes": list(fdi.TASK_CLASS_NAMES[task]),
         "dentex_task": task,
-        "dentex_num_classes": TASK_NUM_CLASSES[task],
+        "dentex_num_classes": fdi.TASK_NUM_CLASSES[task],
         "quadrant_classes": list(fdi.QUADRANT_NAMES),
         "position_classes": list(fdi.POSITION_NAMES),
         "tooth_classes": list(fdi.TOOTH_CLASS_NAMES),
