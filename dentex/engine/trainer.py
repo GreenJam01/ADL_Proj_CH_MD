@@ -3,12 +3,14 @@ from __future__ import annotations
 import copy
 import itertools
 import logging
+import os
+import pickle
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set
 
 
 import torch
 
-from Project.dentex.engine.checkpoints import _read_state_dict
 from detectron2.data.build import get_detection_dataset_dicts
 from detectron2.data.samplers import RepeatFactorTrainingSampler
 
@@ -20,17 +22,24 @@ from detectron2.solver.build import maybe_add_gradient_clipping
 from ..data.mapper import DentexDatasetMapper
 from .evaluator import build_evaluator
 
-class DentexTraier(DefaultTrainer):
+logger = logging.getLogger(__name__)
+
+class DentexTrainer(DefaultTrainer):
     @classmethod
     def build_train_loader(cls, cfg):
         mapper = DentexDatasetMapper.from_config(cfg, is_train=True)
-        threshold = cfg.DATALOADER.REPEAT_THRESHOLD
+        threshold = cfg.DATALOADER.REPEAT_THRESHOLD_DENTEX
         if threshold <= 0 :
             return build_detection_train_loader(cfg, mapper=mapper)
-        dataset = get_detection_dataset_dicts(cfg.DATASETS.TRAIN, filter_empty=False, min_keypoints=0, proposal_files=None)
-        repeat_factorss = RepeatFactorTrainingSampler.repeat_factors_from_category_frequency(
+        dataset = get_detection_dataset_dicts(
+            cfg.DATASETS.TRAIN,
+            filter_empty=cfg.DATALOADER.FILTER_EMPTY_ANNOTATIONS,
+            min_keypoints=0,
+            proposal_files=None,
+        )
+        repeat_factors = RepeatFactorTrainingSampler.repeat_factors_from_category_frequency(
             dataset, threshold)
-        sampler = RepeatFactorTrainingSampler(repeat_factorss)
+        sampler = RepeatFactorTrainingSampler(repeat_factors)
         return build_detection_train_loader(
                     dataset=dataset,
                     mapper=mapper,
@@ -42,9 +51,10 @@ class DentexTraier(DefaultTrainer):
     @classmethod
     def build_evaluator(cls, cfg, dataset_name, output_folder=None):
         if output_folder is None:
-            output_folder = os.path.join(cfg.OUTPUT_DIR, "inference")
+            output_folder = os.path.join(cfg.OUTPUT_DIR, "inference", dataset_name)
         return build_evaluator(cfg, dataset_name, output_folder)
 
+    @classmethod
     def build_test_loader(cls, cfg, dataset_name):
         mapper = DentexDatasetMapper.from_config(cfg, is_train=False)
         return build_detection_test_loader(cfg, dataset_name, mapper=mapper)
@@ -136,73 +146,69 @@ class DentexTraier(DefaultTrainer):
         return optimizer
 
 
-    def _read_state_dict(checkpoint_path: str) -> Dict[str, torch.Tensor]:
-        import pickle
-        from pathlib import Path
+def _read_state_dict(checkpoint_path: str) -> Dict[str, torch.Tensor]:
+    path = Path(checkpoint_path)
+    if path.suffix == ".pkl":
+        with open(path, "rb") as handle:
+            blob = pickle.load(handle, encoding="latin1")
+    else:
+        blob = torch.load(path, map_location="cpu", weights_only=False)
+    state = blob.get("model", blob) if isinstance(blob, dict) else blob
+    return {k: torch.as_tensor(v) for k, v in state.items()}
 
-        path = Path(checkpoint_path)
-        if path.suffix == ".pkl":
-            with open(path, "rb") as handle:
-                blob = pickle.load(handle, encoding="latin1")
+def inspect_transfer(model: torch.nn.Module, checkpoint_path: str):
+    source = _read_state_dict(checkpoint_path)
+    target = model.state_dict()
+
+    report: Dict[str, List[str]] = {
+        "matched": [],
+        "shape_mismatch": [],
+        "missing_in_checkpoint": [],
+        "unused_in_checkpoint": [],
+    }
+    for key, tensor in target.items():
+        if key not in source:
+            report["missing_in_checkpoint"].append(key)
+        elif tuple(source[key].shape) != tuple(tensor.shape):
+            report["shape_mismatch"].append(
+                f"{key}: checkpoint {tuple(source[key].shape)} vs model {tuple(tensor.shape)}"
+            )
         else:
-            blob = torch.load(path, map_location="cpu")
-        state = blob.get("model", blob) if isinstance(blob, dict) else blob
-        return {k: torch.as_tensor(v) for k, v in state.items()}
+            report["matched"].append(key)
+    report["unused_in_checkpoint"] = [k for k in source if k not in target]
 
-    def inspect_transfer(
-    model: torch.nn.Module,
-    checkpoint_path: str):
-        source = _read_state_dict(checkpoint_path)
-        target = model.state_dict()
-        
-        report: Dict[str, List[str]] = {
-            "matched": [],
-            "shape_mismatch": [],
-            "missing_in_checkpoint": [],
-            "unused_in_checkpoint": [],
-        }
-        for key, tensor in target.items():
-            if key not in source:
-                report["missing_in_checkpoint"].append(key)
-            elif tuple(source[key].shape) != tuple(tensor.shape):
-                report["shape_mismatch"].append(
-                    f"{key}: checkpoint {tuple(source[key].shape)} vs model {tuple(tensor.shape)}"
-                )
-            else:
-                report["matched"].append(key)
-        report["unused_in_checkpoint"] = [k for k in source if k not in target]
-
-        return report
+    return report
 
 
-    def filter_checkpoint(
+def filter_checkpoint(
     checkpoint_path: str,
     output_path: str,
-    drop_substrings: Sequence[str] = ("class_embed", "static_query", "query_feat")):
-        import pickle
-        from pathlib import Path
-
-        path = Path(checkpoint_path)
-        if path.suffix == ".pkl":
-            with open(path, "rb") as handle:
-                blob = pickle.load(handle, encoding="latin1")
-            model_state = blob["model"]
-            kept = {k: v for k, v in model_state.items() if not any(s in k for s in drop_substrings)}
+    drop_substrings: Sequence[str] = ("class_embed", "static_query", "query_feat"),
+):
+    path = Path(checkpoint_path)
+    if path.suffix == ".pkl":
+        with open(path, "rb") as handle:
+            blob = pickle.load(handle, encoding="latin1")
+        model_state = blob["model"]
+        kept = {k: v for k, v in model_state.items() if not any(s in k for s in drop_substrings)}
+        blob["model"] = kept
+        with open(output_path, "wb") as handle:
+            pickle.dump(blob, handle)
+    else:
+        blob = torch.load(path, map_location="cpu", weights_only=False)
+        model_state = blob.get("model", blob)
+        kept = {k: v for k, v in model_state.items() if not any(s in k for s in drop_substrings)}
+        # tensors only: torch >= 2.6 refuses numpy arrays when detectron2 reads it back
+        kept = {k: torch.as_tensor(v) for k, v in kept.items()}
+        if "model" in blob:
             blob["model"] = kept
-            with open(output_path, "wb") as handle:
-                pickle.dump(blob, handle)
         else:
-            blob = torch.load(path, map_location="cpu")
-            model_state = blob.get("model", blob)
-            kept = {k: v for k, v in model_state.items() if not any(s in k for s in drop_substrings)}
-            if "model" in blob:
-                blob["model"] = kept
-            else:
-                blob = kept
-            torch.save(blob, output_path)
+            blob = kept
+        torch.save(blob, output_path)
 
-        removed = len(model_state) - len(kept)
-        return output_path
-    
+    removed = len(model_state) - len(kept)
+    logger.info("filtered %s -> %s (%d tensors removed)", checkpoint_path, output_path, removed)
+    return output_path
 
 
+__all__ = ["DentexTrainer", "filter_checkpoint", "inspect_transfer"]

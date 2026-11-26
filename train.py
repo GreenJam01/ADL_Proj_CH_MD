@@ -5,8 +5,10 @@ import logging
 import os
 import sys
 from pathlib import Path
-from ADL_Proj_CH_MD.dentex.data.data import register_dentex
-from dentex.config import setup_cfg
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+logger = logging.getLogger("train")
 
 STAGE_TRANSFER_DROP = ("class_embed", "aux_class_embed")
 
@@ -37,7 +39,15 @@ def parse_args(argv=None):
     return args
 
 def build(args):
-    cfg = setup_cfg(args.config, args.opts, freeze = False)
+    from dentex.config import setup_cfg
+    from dentex.data.register import register_dentex
+    import dentex.modeling  # noqa: F401  registers HierarchicalMaskFormer
+
+    opts = list(args.opts)
+    if opts and opts[0] == "--":
+        opts = opts[1:]
+
+    cfg = setup_cfg(args.config, opts, freeze=False)
     cfg.DATASETS.DENTEX_ROOT = args.data_root
     cfg.DATASETS.DENTEX_HOLDOUT_ROOT = args.holdout_root
     register_dentex(root = cfg.DATASETS.DENTEX_ROOT,
@@ -45,18 +55,18 @@ def build(args):
                     salt=cfg.DATASETS.DENTEX_SPLIT_SALT,
                     holdout_root=cfg.DATASETS.DENTEX_HOLDOUT_ROOT or None)
     if args.init_from:
-            from dentex.engine.trainer import filter_checkpoint
-    
-            stripped = Path(cfg.OUTPUT_DIR) / "init_from_previous_stage.pth"
-            stripped.parent.mkdir(parents=True, exist_ok=True)
-            filter_checkpoint(args.init_from, str(stripped), drop_substrings=STAGE_TRANSFER_DROP)
-            cfg.MODEL.WEIGHTS = str(stripped)
-    
+        from dentex.engine.trainer import filter_checkpoint
+
+        stripped = Path(cfg.OUTPUT_DIR) / "init_from_previous_stage.pth"
+        stripped.parent.mkdir(parents=True, exist_ok=True)
+        filter_checkpoint(args.init_from, str(stripped), drop_substrings=STAGE_TRANSFER_DROP)
+        cfg.MODEL.WEIGHTS = str(stripped)
+
     cfg.freeze()
     return cfg
     
 def main_worker(args):
-    from detectron2.engine import default_setup, launch  
+    from detectron2.engine import default_setup
     from detectron2.utils import comm
 
     from dentex.engine.trainer import DentexTrainer, inspect_transfer
@@ -65,7 +75,22 @@ def main_worker(args):
     os.makedirs(cfg.OUTPUT_DIR, exist_ok=True)
     default_setup(cfg, args)
 
-    
+    if args.dry_run:
+        from detectron2.modeling import build_model
+
+        model = build_model(cfg)
+        n_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+        logger.info("model built: %.1fM trainable parameters", n_params / 1e6)
+        if cfg.MODEL.WEIGHTS and Path(cfg.MODEL.WEIGHTS).is_file():
+            report = inspect_transfer(model, cfg.MODEL.WEIGHTS)
+            logger.info("checkpoint: %s", {k: len(v) for k, v in report.items()})
+        batch = next(iter(DentexTrainer.build_train_loader(cfg)))
+        instances = batch[0]["instances"]
+        logger.info(
+            "first batch ok: image %s, %d instances, fields %s",
+            tuple(batch[0]["image"].shape), len(instances), sorted(instances.get_fields()),
+        )
+        return None
 
     if args.eval_only:
         from detectron2.checkpoint import DetectionCheckpointer
@@ -104,4 +129,3 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-    

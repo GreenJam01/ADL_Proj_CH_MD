@@ -1,0 +1,30 @@
+_BASE_: Base-DENTEX-Mask2Former.yaml
+
+MODEL:
+  SEM_SEG_HEAD:
+    NUM_CLASSES: 4
+  MASK_FORMER:
+    TRANSFORMER_DECODER_NAME: "HierarchicalMultiScaleMaskedTransformerDecoder"
+  DENTEX:
+    TASK: "disease"
+    AUX_HEADS: ["quadrant", "position"]
+    AUX_LOSS_WEIGHTS: [2.0, 2.0]
+    AUX_NO_OBJECT_WEIGHT: -1.0
+    CLASS_FREQUENCIES:
+      disease: [604, 2189, 158, 578]
+    CLASS_WEIGHT_POWER: 0.5
+
+DATASETS:
+  TRAIN: ("dentex_disease_train",)
+  TEST: ("dentex_disease_val",)
+
+DATALOADER:
+
+  FILTER_EMPTY_ANNOTATIONS: False
+  REPEAT_THRESHOLD_DENTEX: 0.3
+
+SOLVER:
+  MAX_ITER: 12000
+  STEPS: (9000, 11000)
+
+OUTPUT_DIR: "outputs/stage3_disease"

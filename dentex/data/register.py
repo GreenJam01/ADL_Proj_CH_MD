@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 import logging
@@ -5,14 +6,17 @@ from functools import partial
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from ADL_Proj_CH_MD.dentex import fdi
-from ADL_Proj_CH_MD.dentex.data import download
-from ADL_Proj_CH_MD.dentex.data.download import locate
-from detectron2.data import DatasetCatalog, MetadataCatalog
+from .. import fdi
+from . import download
+from .convert import TASK_CLASS_NAMES, TASK_NUM_CLASSES, load_dentex
 
+logger = logging.getLogger(__name__)
 
-tasks = ["quadrant", "tooth", "disease"]
-
+TASK_TO_SUBSET = {
+    "quadrant": "quadrant",
+    "tooth": "enumeration",
+    "disease": "disease",
+}
 
 DEFAULT_VAL_FRACTION = 0.1
 DEFAULT_SALT = "dentex"
@@ -20,15 +24,17 @@ DEFAULT_SALT = "dentex"
 def _metadata_for(task: str) -> dict:
     """Metadata every DENTEX dataset carries, so downstream code can label plots."""
     return {
-        "thing_classes": list(fdi.TASK_CLASS_NAMES[task]),
+        "thing_classes": list(TASK_CLASS_NAMES[task]),
         "dentex_task": task,
-        "dentex_num_classes": fdi.TASK_NUM_CLASSES[task],
+        "dentex_num_classes": TASK_NUM_CLASSES[task],
         "quadrant_classes": list(fdi.QUADRANT_NAMES),
         "position_classes": list(fdi.POSITION_NAMES),
         "tooth_classes": list(fdi.TOOTH_CLASS_NAMES),
         "disease_classes": list(fdi.DISEASE_CLASS_NAMES),
         "evaluator_type": "dentex",
     }
+
+
 def register_split(
     name: str,
     annotation_json: str | Path,
@@ -39,6 +45,9 @@ def register_split(
     salt: str = DEFAULT_SALT,
     extra_metadata: Optional[dict] = None,
 ) -> str:
+    """Register one split and return its name."""
+    from detectron2.data import DatasetCatalog, MetadataCatalog
+
     if name in DatasetCatalog:
         DatasetCatalog.remove(name)
     if name in MetadataCatalog:
@@ -69,19 +78,27 @@ def register_split(
     MetadataCatalog.get(name).set(**meta)
     return name
 
+
 def register_dentex(
     root: str | Path,
+    tasks: Optional[List[str]] = None,
     val_fraction: float = DEFAULT_VAL_FRACTION,
     salt: str = DEFAULT_SALT,
     holdout_root: Optional[str | Path] = None,
     prefix: str = "dentex",
 ) -> Dict[str, str]:
     root = Path(root)
-    tasks = list(tasks)
+    tasks = list(tasks or TASK_TO_SUBSET)
     registered: Dict[str, str] = {}
 
     for task in tasks:
-        annotation_json, images_dir = locate(root, TASK_TO_SUBSET[task])
+        if task not in TASK_TO_SUBSET:
+            raise ValueError(f"unknown task {task!r}; choose from {sorted(TASK_TO_SUBSET)}")
+        try:
+            annotation_json, images_dir = download.locate(root, TASK_TO_SUBSET[task])
+        except FileNotFoundError as exc:
+            logger.warning("skipping task %r: %s", task, exc)
+            continue
         for split in ("train", "val"):
             name = f"{prefix}_{task}_{split}"
             register_split(
@@ -90,20 +107,33 @@ def register_dentex(
             registered[name] = f"{task}/{split} from {annotation_json.name}"
 
     if holdout_root is not None:
-        gt_json, images_dir = download.find_validation(holdout_root)
-        name = f"{prefix}_disease_holdout"
-        register_split(
-            name, gt_json, images_dir, "disease", None, val_fraction, salt,
-            extra_metadata={"dentex_split": "official_validation"},
-        )
-        registered[name] = "official DENTEX validation release (50 x-rays)"
-        name = f"{prefix}_tooth_holdout_abnormal"
-        register_split(
-            name, gt_json, images_dir, "tooth", None, val_fraction, salt,
-            extra_metadata={
-                "dentex_split": "official_validation",
-                "note": "only abnormal teeth are annotated; not a full tooth benchmark",
-            },
-        )
-        registered[name] = "official validation, tooth labels (abnormal teeth only)"
+        try:
+            gt_json, images_dir = download.find_validation(holdout_root)
+        except FileNotFoundError as exc:
+            logger.warning("skipping hold-out: %s", exc)
+        else:
+            name = f"{prefix}_disease_holdout"
+            register_split(
+                name, gt_json, images_dir, "disease", None, val_fraction, salt,
+                extra_metadata={"dentex_split": "official_validation"},
+            )
+            registered[name] = "official DENTEX validation release (50 x-rays)"
+
+            name = f"{prefix}_tooth_holdout_abnormal"
+            register_split(
+                name, gt_json, images_dir, "tooth", None, val_fraction, salt,
+                extra_metadata={
+                    "dentex_split": "official_validation",
+                    "note": "only abnormal teeth are annotated; not a full tooth benchmark",
+                },
+            )
+            registered[name] = "official validation, tooth labels (abnormal teeth only)"
+
+    if not registered:
+        logger.warning("no DENTEX splits were registered -- is %s the right root?", root)
+    for name, description in registered.items():
+        logger.info("registered %s: %s", name, description)
     return registered
+
+
+__all__ = ["TASK_TO_SUBSET", "register_dentex", "register_split"]

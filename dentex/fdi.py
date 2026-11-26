@@ -1,11 +1,11 @@
 # Квадранты
 
-from ast import Dict, List, Tuple
+from typing import Dict, List, Tuple
 
 
-quadrants = (1, 2, 3, 4)
+QUADRANTS = (1, 2, 3, 4)
 
-quadrant_names = (
+QUADRANT_NAMES = (
     "Q1 upper-right",
     "Q2 upper-left",
     "Q3 lower-left",
@@ -15,9 +15,9 @@ quadrant_names = (
 
 # Позиции
 
-positions = (1, 2, 3, 4, 5, 6, 7, 8)
+POSITIONS = (1, 2, 3, 4, 5, 6, 7, 8)
 
-position_names = (
+POSITION_NAMES = (
     "central incisor",
     "lateral incisor",
     "canine",
@@ -30,50 +30,50 @@ position_names = (
 
 # Болезни
 
-disease_class_names = (
+DISEASE_CLASS_NAMES = (
     "Impacted",
     "Caries",
     "Periapical Lesion",
     "Deep Caries",
 )
 
-teeth_num = 32
+# Зубы: номер FDI = квадрант * 10 + позиция
 
-fdi_numbers = tuple(q * 10 + p for q in quadrants for p in positions)
+NUM_QUADRANTS = len(QUADRANTS)
+NUM_POSITIONS = len(POSITIONS)
+NUM_TEETH = NUM_QUADRANTS * NUM_POSITIONS
+NUM_DISEASES = len(DISEASE_CLASS_NAMES)
 
-tooth_strings = tuple(str(n) for n in fdi_numbers)
-FDI_NUMBERS = tuple(
-    q * 10 + p for q in quadrants for p in positions
-)
+FDI_NUMBERS = tuple(q * 10 + p for q in QUADRANTS for p in POSITIONS)
 TOOTH_CLASS_NAMES = tuple(str(n) for n in FDI_NUMBERS)
 
 TASK_NUM_CLASSES = {
-    "quadrant": 4,
-    "tooth": 32,
-    "disease": 4,
+    "quadrant": NUM_QUADRANTS,
+    "tooth": NUM_TEETH,
+    "disease": NUM_DISEASES,
 }
 
 TASK_CLASS_NAMES = {
-    "quadrant": quadrant_names,
+    "quadrant": list(QUADRANT_NAMES),
     "tooth": list(TOOTH_CLASS_NAMES),
-    "disease": list(disease_class_names),
+    "disease": list(DISEASE_CLASS_NAMES),
 }
 
 _FDI_TO_ID: Dict[int, int] = {fdi: i for i, fdi in enumerate(FDI_NUMBERS)}
 
 
 def quadrant_position_to_fdi(quadrant: int, position: int) -> int:
-    if quadrant not in quadrants:
-        raise ValueError(f"quadrant must be one of {quadrants}, got {quadrant}")
-    if position not in positions:
-        raise ValueError(f"position must be one of {positions}, got {position}")
+    if quadrant not in QUADRANTS:
+        raise ValueError(f"quadrant must be one of {QUADRANTS}, got {quadrant}")
+    if position not in POSITIONS:
+        raise ValueError(f"position must be one of {POSITIONS}, got {position}")
     return quadrant * 10 + position
 
 
 def fdi_to_quadrant_position(fdi: int) -> Tuple[int, int]:
     """``36 -> (3, 6)``."""
     quadrant, position = divmod(int(fdi), 10)
-    if quadrant not in quadrants or position not in positions:
+    if quadrant not in QUADRANTS or position not in POSITIONS:
         raise ValueError(f"{fdi} is not a valid permanent-tooth FDI number")
     return quadrant, position
 
@@ -102,8 +102,21 @@ def split_tooth_class_id(class_id: int):
 
 def tooth_long_name(fdi: int) -> str:
     quadrant, position = fdi_to_quadrant_position(fdi)
-    side = quadrant_names[quadrant - 1].split(" ", 1)[1]
-    return f"tooth {fdi} ({side} {position_names[position - 1]})"
+    side = QUADRANT_NAMES[quadrant - 1].split(" ", 1)[1]
+    return f"tooth {fdi} ({side} {POSITION_NAMES[position - 1]})"
+
+
+# Порядок зубов вдоль челюсти, слева направо на снимке (нужен inference/ordering.py)
+
+ARCH_UPPER = tuple(
+    [tooth_class_id(1, p) for p in reversed(POSITIONS)]
+    + [tooth_class_id(2, p) for p in POSITIONS]
+)
+ARCH_LOWER = tuple(
+    [tooth_class_id(4, p) for p in reversed(POSITIONS)]
+    + [tooth_class_id(3, p) for p in POSITIONS]
+)
+ARCHES = (ARCH_UPPER, ARCH_LOWER)
 
 
 def build_category_remap(
@@ -132,14 +145,14 @@ def build_category_remap(
 
 def quadrant_remap(categories):
     """``{raw_id: quadrant_index}`` with ``quadrant_index`` in ``[0, 4)``."""
-    return build_category_remap(categories, [str(q) for q in quadrants])
+    return build_category_remap(categories, [str(q) for q in QUADRANTS])
 
 
 def position_remap(categories):
     """``{raw_id: position_index}`` with ``position_index`` in ``[0, 8)``."""
-    return build_category_remap(categories, [str(p) for p in positions])
+    return build_category_remap(categories, [str(p) for p in POSITIONS])
 
 
 def disease_remap(categories):
     """``{raw_id: disease_index}`` with ``disease_index`` in ``[0, 4)``."""
-    return build_category_remap(categories, disease_class_names)
+    return build_category_remap(categories, DISEASE_CLASS_NAMES)

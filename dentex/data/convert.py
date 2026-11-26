@@ -12,17 +12,25 @@ from .. import fdi
 
 TASKS = ("quadrant", "tooth", "disease")
 
-try: 
+try:  
     from detectron2.structures import BoxMode as _BoxMode
 
     XYWH_ABS = _BoxMode.XYWH_ABS
 except ImportError:  # pragma: no cover
     XYWH_ABS = 1
 
+TASK_NUM_CLASSES = {
+    "quadrant": fdi.NUM_QUADRANTS,
+    "tooth": fdi.NUM_TEETH,
+    "disease": fdi.NUM_DISEASES,
+}
 
-# --------------------------------------------------------------------------- #
-# Deterministic splitting
-# --------------------------------------------------------------------------- #
+TASK_CLASS_NAMES = {
+    "quadrant": list(fdi.QUADRANT_NAMES),
+    "tooth": list(fdi.TOOTH_CLASS_NAMES),
+    "disease": list(fdi.DISEASE_CLASS_NAMES),
+}
+
 
 def _split_bucket(file_name: str, salt: str) -> float:
     digest = hashlib.sha256(f"{salt}/{file_name}".encode("utf-8")).digest()
@@ -184,19 +192,8 @@ def load_dentex(
         )
         if require_images:
             raise FileNotFoundError(message)
-        logger.warning(message)
-
-    logger.info(
-        "loaded %s task=%s split=%s: %d images, %d annotations",
-        annotation_json.name, task, split, len(records),
-        sum(len(r["annotations"]) for r in records),
-    )
     return records
 
-
-# --------------------------------------------------------------------------- #
-# Reporting helpers
-# --------------------------------------------------------------------------- #
 
 def dataset_statistics(records: Sequence[dict]) -> dict:
     """Summarise a loaded split -- handy for the project report.

@@ -1,0 +1,18 @@
+_BASE_: Base-DENTEX-Mask2Former.yaml
+
+MODEL:
+  SEM_SEG_HEAD:
+    NUM_CLASSES: 4
+  DENTEX:
+    TASK: "quadrant"
+    AUX_HEADS: []
+
+DATASETS:
+  TRAIN: ("dentex_quadrant_train",)
+  TEST: ("dentex_quadrant_val",)
+
+SOLVER:
+  MAX_ITER: 4000
+  STEPS: (3000, 3600)
+
+OUTPUT_DIR: "outputs/stage1_quadrant"

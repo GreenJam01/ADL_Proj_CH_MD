@@ -1,0 +1,21 @@
+_BASE_: Base-DENTEX-Mask2Former.yaml
+
+MODEL:
+  SEM_SEG_HEAD:
+    NUM_CLASSES: 32
+  DENTEX:
+    TASK: "tooth"
+    AUX_HEADS: []
+
+DATASETS:
+  TRAIN: ("dentex_tooth_train",)
+  TEST: ("dentex_tooth_val",)
+
+SOLVER:
+  MAX_ITER: 12000
+  STEPS: (9000, 11000)
+
+TEST:
+  DETECTIONS_PER_IMAGE: 100
+
+OUTPUT_DIR: "outputs/stage2_tooth"

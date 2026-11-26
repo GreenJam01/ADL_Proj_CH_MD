@@ -9,19 +9,18 @@ from typing import Dict, List, Optional, Sequence
 import numpy as np
 import torch
 
+from .. import fdi
 from detectron2.data import DatasetCatalog, MetadataCatalog
 from detectron2.evaluation import DatasetEvaluator
 from detectron2.structures import Boxes, pairwise_iou
 from detectron2.utils import comm
 
-from .. import fdi
 from ..modeling.hierarchy import TASK_PRIMARY_LEVEL
 
 logger = logging.getLogger(__name__)
 
 
 class HierarchyEvaluator(DatasetEvaluator):
-    """Match predictions to ground truth by IoU and score the label hierarchy."""
 
     def __init__(
         self,
@@ -43,7 +42,6 @@ class HierarchyEvaluator(DatasetEvaluator):
         }
         self._predictions: List[dict] = []
 
-    # ------------------------------------------------------------------ #
 
     def reset(self) -> None:
         self._predictions = []
@@ -69,7 +67,6 @@ class HierarchyEvaluator(DatasetEvaluator):
                     prediction[level] = instances.get(field).numpy()
             self._predictions.append(prediction)
 
-    # ------------------------------------------------------------------ #
 
     def evaluate(self) -> Optional[OrderedDict]:
         predictions = self._predictions
