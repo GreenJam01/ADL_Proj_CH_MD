@@ -1,0 +1,10 @@
+numpy>=1.24
+Pillow>=10.0
+huggingface_hub>=0.23
+tqdm>=4.66
+pycocotools>=2.0.7
+opencv-python-headless>=4.9      # detectron2 imports cv2
+torch>=2.1
+torchvision>=0.16
+matplotlib>=3.8 
+ipywidgets>=8.1
